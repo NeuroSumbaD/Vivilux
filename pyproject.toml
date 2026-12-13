@@ -45,3 +45,9 @@ hardware = [
 
 [tool.uv.sources]
 pydaq = { path = "../pydaq", editable = true }
+
+[tool.setuptools]
+include-package-data = true
+
+[tool.setuptools.package-data]
+"vivilux" = ["**/*.csv"]
