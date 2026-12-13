@@ -66,8 +66,11 @@ layerList = [Layer(inputSize, isInput=True, name="Input"),
              Layer(hiddenSize, name="Hidden1"),
              Layer(hiddenSize, name="Hidden2"),
              Layer(outputSize, isTarget=True, name="Output")]
-leabraNet.AddLayers(layerList[:-1])
-outputConfig = deepcopy(layerConfig_std)
+layConfig = deepcopy(layerConfig_std)
+# layConfig["XCALParams"]["hasNorm"] = False
+# layConfig["XCALParams"]["hasMomentum"] = False
+leabraNet.AddLayers(layerList[:-1], layerConfig=layConfig)
+outputConfig = deepcopy(layConfig)
 outputConfig["FFFBparams"]["Gi"] = 1.4
 leabraNet.AddLayer(layerList[-1], layerConfig=outputConfig)
 

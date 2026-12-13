@@ -258,7 +258,9 @@ class XCAL(PhasicProcess):
         self.Lrate = Lrate
 
         self.MDt = 1/MTau
+        self.MDtC = 1 - self.MDt
         self.DecayDt = 1/DecayTau
+        self.DecayDtC = 1 - self.DecayDt
 
         self.phases = ["plus"]
         
@@ -290,26 +292,49 @@ class XCAL(PhasicProcess):
         else:
             dwt = self.MixedLearn()
 
+        dwt = np.copy(dwt)
+        sendAvg = self.send.ActAvg
+        activeSenders = np.logical_or(
+            sendAvg.AvgS >= self.LrnThr,
+            sendAvg.AvgM >= self.LrnThr,
+        )
+        dwt[:, ~activeSenders] = 0
+
         # Implement Dwt Norm (similar to gradient norms in DNN)
         norm  = 1
         if self.hasNorm:
             # it seems like norm must be calculated first, but applied after 
             ## momentum (if applicable).
-            self.Norm = np.maximum(self.DecayDt * self.Norm, np.abs(dwt))
-            norm = self.Norm_LrComp / np.maximum(self.Norm, self.normMin)
-            norm[self.Norm==0] = 1
-            # TODO understand what prjn.go:607-620 is doing...
-            # TODO enable custom norm procedure (L1, L2, etc.)
+            nextNorm = np.maximum(self.DecayDtC * self.Norm, np.abs(dwt))
+            norm = self.Norm_LrComp / np.maximum(nextNorm, self.normMin)
+            norm[nextNorm==0] = 1
+            norm[:, ~activeSenders] = 1
+            self.Norm[:, activeSenders] = nextNorm[:, activeSenders]
 
         # Implement momentum optimiziation
         if self.hasMomentum:
-            self.moment = self.MDt * self.moment + dwt
-            dwt = norm * self.Momentum_LrComp * self.moment
+            nextMoment = self.MDtC * self.moment + dwt
+            self.moment[:, activeSenders] = nextMoment[:, activeSenders]
+            dwt = np.zeros_like(nextMoment)
+            scale = norm[:, activeSenders] if self.hasNorm else 1
+            dwt[:, activeSenders] = (
+                scale
+                * self.Momentum_LrComp
+                * nextMoment[:, activeSenders]
+            )
             # TODO allow other optimizers (momentum, adam, etc.) from optimizers.py
         else:
-            dwt *= norm
+            if self.hasNorm:
+                dwt[:, activeSenders] *= norm[:, activeSenders]
 
         Dwt = self.Lrate * dwt # TODO implment Leabra and generalized learning rate schedules
+
+        if self.hasNorm and np.any(activeSenders):
+            self.Norm[:, activeSenders] = np.max(
+                self.Norm[:, activeSenders],
+                axis=0,
+                keepdims=True,
+            )
 
         # Implment contrast enhancement mechanism
         # TODO figure out a way to use contrast enhancement without requiring the current weight...
@@ -400,10 +425,4 @@ class XCAL(PhasicProcess):
         hebbLike = hebbLike * AvgLLrn[:,np.newaxis] # mult each recv by AvgLLrn
         dwt = errorDriven + hebbLike
 
-        # Threshold learning for synapses above threshold
-        mask1 = send.AvgS < self.LrnThr
-        mask2 = send.AvgM < self.LrnThr
-        cond = np.logical_and(mask1, mask2)
-        dwt[:,cond] = 0
-        
         return dwt  
